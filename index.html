@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Mug: Custom Upload</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+
+        body {
+            font-family: 'VT323', monospace;
+            background-color: #333;
+            overflow: hidden; /* Prevent scrolling on mobile */
+            touch-action: none;
+        }
+
+        /* Game Canvas */
+        #gameCanvas {
+            display: block;
+            background: #70c5ce; /* Sky color */
+            margin: 0 auto;
+            image-rendering: pixelated;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        /* UI Overlay */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Let clicks pass through to canvas when playing */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        /* Cropper Styles */
+        #crop-modal {
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 50;
+        }
+
+        .crop-container {
+            width: 300px;
+            height: 300px;
+            border: 2px solid #fff;
+            position: relative;
+            overflow: hidden;
+            background: #222;
+            cursor: move;
+        }
+
+        #crop-image {
+            position: absolute;
+            transform-origin: 0 0;
+            user-select: none;
+            max-width: none; /* Allow image to exceed container for zooming */
+        }
+        
+        .overlay-text {
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #facc15;
+            cursor: pointer;
+            margin-top: -8px;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #fff;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex items-center justify-center text-white">
+
+    <!-- Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Main UI Layer -->
+    <div id="ui-layer">
+        
+        <!-- Main Menu -->
+        <div id="main-menu" class="interactive text-center">
+            <h1 class="text-6xl text-yellow-400 mb-2 overlay-text">FLAPPY MUG</h1>
+            <p class="text-xl mb-6 text-gray-200 overlay-text">Upload your own character!</p>
+            
+            <div class="flex flex-col gap-4 items-center">
+                <!-- Hidden file input -->
+                <input type="file" id="fileInput" accept="image/*" class="hidden">
+                
+                <button id="uploadBtn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded border-b-4 border-blue-700 active:border-b-0 active:translate-y-1 transition-all text-2xl uppercase shadow-lg">
+                    Upload Bird
+                </button>
+
+                <div id="preview-container" class="hidden flex flex-col items-center gap-2">
+                    <p class="text-sm text-gray-300">Current Bird:</p>
+                    <img id="bird-preview" src="" class="w-16 h-16 border-2 border-white rounded bg-sky-300 object-contain">
+                </div>
+
+                <button id="startBtn" class="hidden bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded border-b-4 border-green-700 active:border-b-0 active:translate-y-1 transition-all text-3xl uppercase shadow-lg mt-4">
+                    Start Game
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="game-over" class="interactive hidden text-center bg-black/70 p-8 rounded-lg border-2 border-white/20 backdrop-blur-sm">
+            <h2 class="text-5xl text-red-500 mb-2 overlay-text">GAME OVER</h2>
+            <div class="bg-yellow-100 text-black p-4 rounded mb-6 border-2 border-orange-500">
+                <p class="text-2xl">Score: <span id="final-score">0</span></p>
+                <p class="text-xl text-gray-600">Best: <span id="best-score">0</span></p>
+            </div>
+            <div class="flex gap-4 justify-center">
+                <button id="restartBtn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 rounded border-b-4 border-green-700 active:border-b-0 active:translate-y-1 uppercase text-xl">
+                    Retry
+                </button>
+                <button id="menuBtn" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-6 rounded border-b-4 border-gray-700 active:border-b-0 active:translate-y-1 uppercase text-xl">
+                    Menu
+                </button>
+            </div>
+        </div>
+
+        <!-- In Game Score -->
+        <div id="score-display" class="hidden absolute top-10 text-6xl overlay-text font-bold z-10">0</div>
+    </div>
+
+    <!-- Cropping Modal -->
+    <div id="crop-modal" class="hidden fixed inset-0 flex items-center justify-center interactive">
+        <div class="bg-gray-800 p-6 rounded-lg shadow-2xl max-w-md w-full border border-gray-600">
+            <h3 class="text-2xl mb-4 text-center text-yellow-400">Crop Your Bird</h3>
+            <p class="text-center text-gray-400 text-sm mb-4">Drag to move • Slider to zoom</p>
+            
+            <div class="flex justify-center mb-4">
+                <div class="crop-container" id="crop-box">
+                    <img id="crop-image" src="" draggable="false">
+                </div>
+            </div>
+
+            <div class="mb-6 px-4">
+                <label class="block text-sm mb-1 text-gray-400">Zoom</label>
+                <input type="range" id="zoom-slider" min="0.1" max="3" step="0.1" value="1">
+            </div>
+
+            <div class="flex justify-between gap-4">
+                <button id="cancelCrop" class="flex-1 bg-red-500 hover:bg-red-600 py-2 rounded font-bold uppercase">Cancel</button>
+                <button id="confirmCrop" class="flex-1 bg-green-500 hover:bg-green-600 py-2 rounded font-bold uppercase">Set Bird</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Responsive Canvas
+        function resizeCanvas() {
+            // Mobile: Full width, height minus some padding maybe? 
+            // Let's go with a fixed aspect ratio that fits the screen but isn't too wide
+            const maxWidth = 480; // Classic mobile feel
+            const maxHeight = 800;
+            
+            let w = window.innerWidth;
+            let h = window.innerHeight;
+
+            if (w > maxWidth) w = maxWidth;
+            if (h > maxHeight) h = maxHeight;
+
+            canvas.width = w;
+            canvas.height = h;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- Game State & Variables ---
+        let gameState = 'MENU'; // MENU, PLAYING, GAMEOVER
+        let frames = 0;
+        let score = 0;
+        let highScore = localStorage.getItem('flappyHighScore') || 0;
+        let gameSpeed = 3;
+        
+        // --- The Bird ---
+        const bird = {
+            x: 50,
+            y: 150,
+            w: 34,
+            h: 34, // Will be square
+            velocity: 0,
+            gravity: 0.25,
+            jumpStrength: 4.6,
+            rotation: 0,
+            img: new Image(),
+            
+            draw: function() {
+                ctx.save();
+                ctx.translate(this.x + this.w/2, this.y + this.h/2);
+                
+                // Rotate based on velocity
+                if (gameState === 'PLAYING') {
+                    this.rotation = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, (this.velocity * 0.1)));
+                    ctx.rotate(this.rotation);
+                }
+                
+                // Draw circular bird
+                ctx.beginPath();
+                ctx.arc(0, 0, this.w/2, 0, Math.PI * 2);
+                ctx.clip();
+                
+                ctx.drawImage(this.img, -this.w/2, -this.h/2, this.w, this.h);
+                
+                // Border for the bird
+                ctx.beginPath();
+                ctx.arc(0, 0, this.w/2, 0, Math.PI * 2);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = 'white';
+                ctx.stroke();
+                
+                ctx.restore();
+            },
+            
+            update: function() {
+                this.velocity += this.gravity;
+                this.y += this.velocity;
+                
+                // Floor collision
+                if (this.y + this.h >= canvas.height - 20) { // 20 is ground height
+                    this.y = canvas.height - 20 - this.h;
+                    gameOver();
+                }
+                
+                // Ceiling collision (optional, but good practice)
+                if (this.y < 0) {
+                    this.y = 0;
+                    this.velocity = 0;
+                }
+            },
+            
+            jump: function() {
+                this.velocity = -this.jumpStrength;
+            }
+        };
+
+        // Default Bird Image (Yellow square fallback if canvas fails)
+        bird.img.src = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNCAzNCI+PHJlY3Qgd2lkdGg9IjM0IiBoZWlnaHQ9IjM0IiBmaWxsPSIjRkZEMzAwIi8+PC9zdmc+';
+
+        // --- Pipes ---
+        const pipes = {
+            position: [],
+            w: 52,
+            gap: 120, // Space between top and bottom pipe
+            dx: 2, // Speed
+            
+            draw: function() {
+                for(let i = 0; i < this.position.length; i++) {
+                    let p = this.position[i];
+                    
+                    // Draw Pipes (Green Arcade Style)
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.strokeStyle = '#27ae60';
+                    ctx.lineWidth = 2;
+                    
+                    // Top Pipe
+                    ctx.fillRect(p.x, 0, this.w, p.y);
+                    ctx.strokeRect(p.x, 0, this.w, p.y);
+                    
+                    // Bottom Pipe cap
+                    ctx.fillStyle = '#27ae60';
+                    ctx.fillRect(p.x - 2, p.y - 20, this.w + 4, 20); // Cap
+                    
+                    // Bottom Pipe
+                    ctx.fillStyle = '#2ecc71';
+                    let bottomY = p.y + this.gap;
+                    ctx.fillRect(p.x, bottomY, this.w, canvas.height - bottomY);
+                    ctx.strokeRect(p.x, bottomY, this.w, canvas.height - bottomY);
+                    
+                    // Bottom Pipe cap
+                    ctx.fillStyle = '#27ae60';
+                    ctx.fillRect(p.x - 2, bottomY, this.w + 4, 20); // Cap
+                }
+            },
+            
+            update: function() {
+                // Add new pipe every 120 frames (adjust based on screen width/speed)
+                if(frames % 120 == 0) {
+                    // Random Y position for gap
+                    // Min pipe height: 50
+                    // Max Y: canvas.height - ground - gap - 50
+                    let maxY = canvas.height - 112 - this.gap; 
+                    let y = Math.floor(Math.random() * (maxY - 50 + 1) + 50);
+                    
+                    this.position.push({ x: canvas.width, y: y, passed: false });
+                }
+                
+                for(let i = 0; i < this.position.length; i++) {
+                    let p = this.position[i];
+                    p.x -= this.dx;
+                    
+                    // Collision Detection
+                    // 1. Horizontal check
+                    if (bird.x + bird.w > p.x && bird.x < p.x + this.w) {
+                        // 2. Vertical check (Top pipe or Bottom pipe)
+                        if (bird.y < p.y || bird.y + bird.h > p.y + this.gap) {
+                            gameOver();
+                        }
+                    }
+                    
+                    // Score Update
+                    if(p.x + this.w < bird.x && !p.passed) {
+                        score++;
+                        document.getElementById('score-display').innerText = score;
+                        p.passed = true;
+                    }
+                    
+                    // Remove off-screen pipes
+                    if(p.x + this.w <= 0) {
+                        this.position.shift();
+                        // Decrement i because array length changed
+                        i--;
+                    }
+                }
+            },
+
+            reset: function() {
+                this.position = [];
+            }
+        };
+
+        // --- Background ---
+        const bg = {
+            draw: function() {
+                // Simple gradient ground
+                ctx.fillStyle = '#ded895';
+                ctx.fillRect(0, canvas.height - 20, canvas.width, 20);
+                
+                // Grass line
+                ctx.fillStyle = '#73bf2e';
+                ctx.fillRect(0, canvas.height - 20, canvas.width, 4);
+                
+                // Clouds (simple circles)
+                ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                let cloudX = (frames * 0.5) % (canvas.width + 100) - 50;
+                ctx.beginPath();
+                ctx.arc(cloudX, 50, 30, 0, Math.PI * 2);
+                ctx.arc(cloudX + 40, 60, 40, 0, Math.PI * 2);
+                ctx.arc(cloudX + 80, 50, 30, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        };
+
+        // --- Game Loop ---
+        function loop() {
+            // Update
+            if (gameState === 'PLAYING') {
+                bird.update();
+                pipes.update();
+                frames++;
+            } else if (gameState === 'MENU' || gameState === 'GAMEOVER') {
+                // Hover effect for bird in menu
+                bird.y = 150 + Math.sin(Date.now() / 300) * 5; 
+                // Draw static background
+            }
+
+            // Draw
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            bg.draw();
+            pipes.draw();
+            bird.draw(); // Draw bird last so it's on top
+            
+            requestAnimationFrame(loop);
+        }
+        loop(); // Start loop immediately
+
+        // --- Input Handling ---
+        function jumpAction(e) {
+            // Prevent double firing on touch devices if both events bound
+            if (e.type === 'touchstart') e.preventDefault(); 
+            
+            if (gameState === 'PLAYING') {
+                bird.jump();
+            } else if (gameState === 'MENU' && document.getElementById('startBtn').classList.contains('hidden') === false) {
+                // If they click canvas while button is visible, maybe ignore or start? 
+                // Let's stick to buttons for UI states to avoid accidental starts.
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') jumpAction(e);
+        });
+        canvas.addEventListener('mousedown', jumpAction);
+        canvas.addEventListener('touchstart', jumpAction, {passive: false});
+
+        // --- UI Logic ---
+        const startBtn = document.getElementById('startBtn');
+        const mainMenu = document.getElementById('main-menu');
+        const gameOverScreen = document.getElementById('game-over');
+        const restartBtn = document.getElementById('restartBtn');
+        const menuBtn = document.getElementById('menuBtn');
+        const scoreDisplay = document.getElementById('score-display');
+        
+        function startGame() {
+            gameState = 'PLAYING';
+            score = 0;
+            frames = 0;
+            pipes.reset();
+            bird.y = 150;
+            bird.velocity = 0;
+            
+            mainMenu.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            scoreDisplay.classList.remove('hidden');
+            scoreDisplay.innerText = "0";
+        }
+        
+        function gameOver() {
+            gameState = 'GAMEOVER';
+            
+            if(score > highScore) {
+                highScore = score;
+                localStorage.setItem('flappyHighScore', highScore);
+            }
+            
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('best-score').innerText = highScore;
+            
+            scoreDisplay.classList.add('hidden');
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        function resetToMenu() {
+            gameState = 'MENU';
+            gameOverScreen.classList.add('hidden');
+            mainMenu.classList.remove('hidden');
+            scoreDisplay.classList.add('hidden');
+            pipes.reset();
+            bird.y = 150;
+        }
+
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+        menuBtn.addEventListener('click', resetToMenu);
+
+        // --- CROPPER LOGIC (The complex part) ---
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const cropModal = document.getElementById('crop-modal');
+        const cropImage = document.getElementById('crop-image');
+        const cropBox = document.getElementById('crop-box');
+        const zoomSlider = document.getElementById('zoom-slider');
+        const confirmCropBtn = document.getElementById('confirmCrop');
+        const cancelCropBtn = document.getElementById('cancelCrop');
+        
+        let cropState = {
+            scale: 1,
+            panning: false,
+            pointX: 0,
+            pointY: 0,
+            startX: 0,
+            startY: 0,
+            imgWidth: 0,
+            imgHeight: 0
+        };
+
+        // Trigger file select
+        uploadBtn.addEventListener('click', () => fileInput.click());
+
+        // File Selected
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const tempImg = new Image();
+                tempImg.onload = () => {
+                    // Check aspect ratio
+                    const ratio = tempImg.width / tempImg.height;
+                    const isSquare = Math.abs(ratio - 1) < 0.01;
+                    
+                    // Logic: Even if it is square, the user might want to zoom in on a face.
+                    // So we ALWAYS open the cropper for better UX, or we can check.
+                    // The prompt said: "if its not 1:1 then I should be able to crop".
+                    // Let's interpret that as: If it's not 1:1, Force Crop. If it is, we can auto-accept or still crop.
+                    // For best results, let's open the cropper always so they can zoom.
+                    
+                    openCropper(event.target.result);
+                };
+                tempImg.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+            fileInput.value = ''; // Reset so we can select same file again
+        });
+
+        function openCropper(imgSrc) {
+            cropImage.src = imgSrc;
+            cropModal.classList.remove('hidden');
+            
+            // Reset Cropper State
+            cropState.scale = 1;
+            cropState.pointX = 0;
+            cropState.pointY = 0;
+            zoomSlider.value = 1;
+            updateTransform();
+            
+            // Wait for image to load to center it
+            cropImage.onload = () => {
+                cropState.imgWidth = cropImage.naturalWidth;
+                cropState.imgHeight = cropImage.naturalHeight;
+                
+                // Center image initially
+                const boxW = cropBox.offsetWidth;
+                const boxH = cropBox.offsetHeight;
+                
+                // Calculate scale to fit "cover" style
+                const scaleW = boxW / cropState.imgWidth;
+                const scaleH = boxH / cropState.imgHeight;
+                const scale = Math.max(scaleW, scaleH);
+                
+                cropState.scale = scale;
+                zoomSlider.value = scale;
+                
+                // Center
+                cropState.pointX = (boxW - cropState.imgWidth * scale) / 2;
+                cropState.pointY = (boxH - cropState.imgHeight * scale) / 2;
+                
+                zoomSlider.min = scale * 0.5;
+                zoomSlider.max = scale * 3;
+                
+                updateTransform();
+            }
+        }
+
+        // Panning Logic
+        cropBox.addEventListener('mousedown', startPan);
+        cropBox.addEventListener('touchstart', startPan, {passive: false});
+
+        window.addEventListener('mousemove', doPan);
+        window.addEventListener('touchmove', doPan, {passive: false});
+
+        window.addEventListener('mouseup', endPan);
+        window.addEventListener('touchend', endPan);
+
+        function startPan(e) {
+            e.preventDefault();
+            cropState.panning = true;
+            const clientX = e.clientX || e.touches[0].clientX;
+            const clientY = e.clientY || e.touches[0].clientY;
+            cropState.startX = clientX - cropState.pointX;
+            cropState.startY = clientY - cropState.pointY;
+        }
+
+        function doPan(e) {
+            if (!cropState.panning) return;
+            e.preventDefault(); 
+            const clientX = e.clientX || (e.touches ? e.touches[0].clientX : 0);
+            const clientY = e.clientY || (e.touches ? e.touches[0].clientY : 0);
+            
+            cropState.pointX = clientX - cropState.startX;
+            cropState.pointY = clientY - cropState.startY;
+            updateTransform();
+        }
+
+        function endPan() {
+            cropState.panning = false;
+        }
+
+        // Zoom Logic
+        zoomSlider.addEventListener('input', (e) => {
+            const newScale = parseFloat(e.target.value);
+            // Zoom towards center of box logic could go here, but simple scale is fine for this
+            cropState.scale = newScale;
+            updateTransform();
+        });
+
+        function updateTransform() {
+            cropImage.style.transform = `translate(${cropState.pointX}px, ${cropState.pointY}px) scale(${cropState.scale})`;
+        }
+
+        // Apply Crop
+        confirmCropBtn.addEventListener('click', () => {
+            // Create an offscreen canvas to perform the crop
+            const outputCanvas = document.createElement('canvas');
+            const size = 300; // Output size (square)
+            outputCanvas.width = size;
+            outputCanvas.height = size;
+            const ctxOut = outputCanvas.getContext('2d');
+
+            // Math to map the visible HTML element area to the actual image source pixels
+            // 1. Get image relative to box
+            // The box is 300x300. 
+            // The image is at pointX, pointY with scale.
+            
+            // Inverse the translation and scale to find source coordinates
+            const sourceX = -cropState.pointX / cropState.scale;
+            const sourceY = -cropState.pointY / cropState.scale;
+            const sourceW = 300 / cropState.scale; // 300 is box width
+            const sourceH = 300 / cropState.scale;
+            
+            ctxOut.drawImage(cropImage, sourceX, sourceY, sourceW, sourceH, 0, 0, size, size);
+            
+            // Set Bird
+            const finalData = outputCanvas.toDataURL('image/png');
+            bird.img.src = finalData;
+            document.getElementById('bird-preview').src = finalData;
+            document.getElementById('preview-container').classList.remove('hidden');
+            
+            // Show Start Button
+            document.getElementById('startBtn').classList.remove('hidden');
+            
+            // Close Modal
+            cropModal.classList.add('hidden');
+        });
+
+        cancelCropBtn.addEventListener('click', () => {
+            cropModal.classList.add('hidden');
+            fileInput.value = '';
+        });
+
+    </script>
+</body>
+</html>
